@@ -107,14 +107,8 @@ rustup override set nightly
 
 #### Step 2: Build PoCX Miner
 
-**CPU-only build** (no OpenCL):
 ```bash
 cargo build --release -p pocx_miner
-```
-
-**Build with OpenCL support**:
-```bash
-cargo build --release -p pocx_miner --features opencl
 ```
 
 #### Step 3: Locate Binary
