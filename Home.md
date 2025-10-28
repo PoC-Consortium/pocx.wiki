@@ -8,6 +8,7 @@ Welcome to the PoCX documentation wiki. PoCX is a high-performance Proof-of-Capa
 
 - **[[Plotter Guide]]** - Complete guide to creating PoCX plot files
 - **[[Miner Guide]]** - Mining configuration and operation guide
+- **[[Aggregator Guide]]** - Mining proxy/aggregator configuration and operation guide
 
 ### Technical Documentation
 

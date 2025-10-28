@@ -131,11 +131,11 @@ Pre-built binaries may be available from [GitHub Releases](https://github.com/Po
 
 ## Configuration
 
-The miner uses a YAML configuration file to define mining behavior. By default, it looks for `config.yaml` in the current directory.
+The miner uses a YAML configuration file to define mining behavior. By default, it looks for `miner_config.yaml` in the current directory.
 
 ### Basic Configuration File
 
-Create `config.yaml`:
+Create `miner_config.yaml`:
 
 ```yaml
 # Network Configuration
@@ -370,18 +370,18 @@ logfile_log_pattern: "{({d(%Y-%m-%d %H:%M:%S)} [{l}]):26.26} {m}{n}"
 pocx_miner
 ```
 
-Looks for `config.yaml` in the current directory.
+Looks for `miner_config.yaml` in the current directory.
 
 #### Custom Configuration File
 
 ```bash
-pocx_miner -c /path/to/my_config.yaml
+pocx_miner -c /path/to/my_miner_config.yaml
 ```
 
 Or:
 
 ```bash
-pocx_miner --config /path/to/my_config.yaml
+pocx_miner --config /path/to/my_miner_config.yaml
 ```
 
 ### Understanding Console Output
@@ -876,13 +876,13 @@ Default setting for production mining.
 
 **Error**:
 ```
-Failed to open config file 'config.yaml': No such file or directory
+Failed to open config file 'miner_config.yaml': No such file or directory
 ```
 
 **Solutions**:
-1. Ensure `config.yaml` exists in current directory
-2. Specify path explicitly: `pocx_miner -c /path/to/config.yaml`
-3. Check file permissions: `chmod 644 config.yaml`
+1. Ensure `miner_config.yaml` exists in current directory
+2. Specify path explicitly: `pocx_miner -c /path/to/miner_config.yaml`
+3. Check file permissions: `chmod 644 miner_config.yaml`
 
 #### Invalid YAML Syntax
 
@@ -1244,7 +1244,7 @@ network_capacity = capacity_ratio × 2^40 bytes
 
 #### Can I mine multiple pools/chains simultaneously?
 
-**Yes!** Configure multiple chains in `config.yaml`:
+**Yes!** Configure multiple chains in `miner_config.yaml`:
 
 ```yaml
 chains:
