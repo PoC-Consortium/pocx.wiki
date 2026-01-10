@@ -1,7 +1,7 @@
 # PoCX Aggregator User Guide
 
-**Version**: 1.0.0
-**Last Updated**: 2025-10-28
+**Version**: 1.1.0
+**Last Updated**: 2026-01-10
 
 **Wiki Navigation**: [[Plotter Guide]] | [[Miner Guide]] | **Aggregator Guide** *(you are here)* | [[Plot Format]] | [[Technical Details]]
 
@@ -157,8 +157,12 @@ Create `aggregator_config.yaml`:
 ```yaml
 # PoCX Aggregator Configuration
 
-# Listen address for miner connections
-listen_address: "0.0.0.0:8080"
+# Server configuration for downstream miner connections
+server:
+  listen_address: "0.0.0.0:8080"
+  # Optional authentication for downstream connections
+  auth:
+    enabled: false
 
 # Expected block time in seconds
 block_time_secs: 120
@@ -166,9 +170,11 @@ block_time_secs: 120
 # Upstream pool or wallet configuration
 upstream:
   name: "primary_pool"
-  url: "http://pool.example.com:8080/pocx"
-  # Optional authentication token
-  # auth_token: "your_secret_token"
+  rpc_transport: http
+  rpc_host: "pool.example.com"
+  rpc_port: 8080
+  rpc_auth:
+    type: none
   submission_mode: pool  # or "wallet" for solo mining
 
 # Cache settings
@@ -194,16 +200,27 @@ logging:
 
 ### Configuration File Structure
 
-#### Network Settings
+#### Server Settings
 
 ```yaml
-listen_address: "0.0.0.0:8080"
+server:
+  listen_address: "0.0.0.0:8080"
+  auth:
+    enabled: false
+    # basic_auth:
+    #   username: "aggregator"
+    #   password: "secret"
 ```
 
 - **`listen_address`**: Address to listen on for miner connections
   - `"0.0.0.0:8080"`: Listen on all interfaces, port 8080
   - `"127.0.0.1:8080"`: Listen only on localhost
   - Default: `"0.0.0.0:8080"`
+
+- **`auth`**: Optional authentication for downstream miner connections
+  - **`enabled`**: Enable/disable authentication requirement
+  - **`basic_auth`**: Username and password for Basic auth
+  - When enabled, miners must provide credentials to connect
 
 ```yaml
 block_time_secs: 120
@@ -216,21 +233,80 @@ block_time_secs: 120
 
 #### Upstream Configuration
 
+The aggregator connects to an upstream pool or wallet using configurable transport and authentication.
+
+**Transport Types**:
+- `http`: HTTP transport (default)
+- `https`: HTTPS transport (for remote pools)
+- `ipc`: IPC transport (Unix socket / Windows named pipe)
+
+**Authentication Types**:
+- `none`: No authentication
+- `user_pass`: Username/password (Basic auth)
+- `cookie`: Bitcoin Core cookie file authentication
+
 ```yaml
 upstream:
   name: "primary_pool"
-  url: "http://pool.example.com:8080/pocx"
-  auth_token: "your_secret_token"  # Optional
-  submission_mode: pool  # or "wallet"
+  rpc_transport: http
+  rpc_host: "pool.example.com"
+  rpc_port: 8080
+  rpc_auth:
+    type: none
+  submission_mode: pool
 ```
 
 - **`name`**: Friendly name for the upstream (used in logs)
-- **`url`**: Full URL to upstream pool or wallet JSON-RPC endpoint
-- **`auth_token`** *(optional)*: Bearer token for authentication
+- **`rpc_transport`**: Transport type (`http`, `https`, or `ipc`)
+- **`rpc_host`**: Hostname or IP address (for http/https)
+- **`rpc_port`**: Port number (for http/https)
+- **`ipc_path`**: Socket path (for ipc transport only)
+- **`rpc_auth`**: Authentication configuration
+  - `type: none` - No authentication
+  - `type: user_pass` with `username` and `password` - Basic auth
+  - `type: cookie` with `cookie_path` - Bitcoin Core cookie file
 - **`submission_mode`**: Submission filtering mode
   - `pool`: Per-account best tracking (recommended for pools)
   - `wallet`: Global best tracking (recommended for solo mining)
   - Default: `pool`
+
+**Example: IPC upstream to local wallet (Unix)**:
+```yaml
+upstream:
+  name: "local_wallet"
+  rpc_transport: ipc
+  ipc_path: "/home/user/.bitcoin-pocx/testnet/bitcoind.sock"
+  rpc_auth:
+    type: cookie
+    cookie_path: "/home/user/.bitcoin-pocx/testnet/.cookie"
+  submission_mode: wallet
+```
+
+**Example: IPC upstream to local wallet (Windows)**:
+```yaml
+upstream:
+  name: "local_wallet"
+  rpc_transport: ipc
+  ipc_path: '\\.\pipe\bitcoin-pocx-testnet'
+  rpc_auth:
+    type: cookie
+    cookie_path: 'C:\Users\YourName\AppData\Local\Bitcoin-PoCX\testnet\.cookie'
+  submission_mode: wallet
+```
+
+**Example: HTTPS upstream with Basic auth**:
+```yaml
+upstream:
+  name: "secure_pool"
+  rpc_transport: https
+  rpc_host: "pool.pocx.io"
+  rpc_port: 443
+  rpc_auth:
+    type: user_pass
+    username: "aggregator"
+    password: "your-password"
+  submission_mode: pool
+```
 
 #### Cache Settings
 
@@ -327,7 +403,7 @@ OPTIONS:
 [INFO] Starting PoCX Aggregator v1.0.0
 [INFO] Loaded configuration from aggregator_config.yaml
 [INFO] Listening on 0.0.0.0:8080
-[INFO] Upstream: primary_pool (http://pool.example.com:8080/pocx)
+[INFO] Upstream: primary_pool (http://pool.example.com:8080)
 [INFO] Using Pool submission mode (per-account best tracking)
 [INFO] Starting dashboard on 0.0.0.0:8081
 [INFO] Dashboard listening on 0.0.0.0:8081
@@ -340,10 +416,27 @@ Point your miners to the aggregator by updating their `miner_config.yaml`:
 ```yaml
 chains:
   - name: "aggregator"
-    base_url: "http://localhost:8080"
-    api_path: "/"
-    accounts:
-      - account: "your_account_id"
+    rpc_transport: http
+    rpc_host: "localhost"
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
+```
+
+If the aggregator requires authentication:
+
+```yaml
+chains:
+  - name: "aggregator"
+    rpc_transport: http
+    rpc_host: "localhost"
+    rpc_port: 8080
+    rpc_auth:
+      type: user_pass
+      username: "aggregator"
+      password: "secret"
+    submission_mode: pool
 ```
 
 ---
@@ -358,6 +451,12 @@ Best for aggregating to mining pools:
 
 ```yaml
 upstream:
+  name: "pool"
+  rpc_transport: http
+  rpc_host: "pool.example.com"
+  rpc_port: 8080
+  rpc_auth:
+    type: none
   submission_mode: pool
 ```
 
@@ -382,6 +481,12 @@ Best for solo mining to local wallet:
 
 ```yaml
 upstream:
+  name: "local_wallet"
+  rpc_transport: ipc
+  ipc_path: "/home/user/.bitcoin-pocx/testnet/bitcoind.sock"
+  rpc_auth:
+    type: cookie
+    cookie_path: "/home/user/.bitcoin-pocx/testnet/.cookie"
   submission_mode: wallet
 ```
 
@@ -418,14 +523,50 @@ Example: (7 × 86400) / 120 = 5,040 blocks
 
 ### Authentication
 
-Protect upstream with authentication:
+#### Upstream Authentication
 
+Configure authentication for upstream pool/wallet connections:
+
+**No authentication** (open pools):
 ```yaml
 upstream:
-  auth_token: "your_secret_bearer_token"
+  rpc_auth:
+    type: none
 ```
 
-Token is sent as `Authorization: Bearer your_secret_bearer_token` header.
+**Basic auth** (username/password):
+```yaml
+upstream:
+  rpc_auth:
+    type: user_pass
+    username: "your-username"
+    password: "your-password"
+```
+
+**Cookie file** (Bitcoin Core style):
+```yaml
+upstream:
+  rpc_auth:
+    type: cookie
+    cookie_path: "/home/user/.bitcoin-pocx/testnet/.cookie"
+```
+
+Cookie authentication automatically reads credentials from the specified file, which is useful for local Bitcoin-PoCX nodes.
+
+#### Downstream Authentication
+
+Require authentication from miners connecting to the aggregator:
+
+```yaml
+server:
+  auth:
+    enabled: true
+    basic_auth:
+      username: "aggregator"
+      password: "secret"
+```
+
+When enabled, miners must configure their `miner_config.yaml` with matching credentials.
 
 ---
 

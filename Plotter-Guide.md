@@ -1,9 +1,9 @@
 # PoCX Plotter User Guide
 
-**Version**: 1.0.0
-**Last Updated**: 2025-10-13
+**Version**: 1.0.1
+**Last Updated**: 2026-01-10
 
-**Wiki Navigation**: **Plotter Guide** *(you are here)* | [[Miner Guide]] | [[Plot Format]] | [[Technical Details]]
+**Wiki Navigation**: **Plotter Guide** *(you are here)* | [[Miner Guide]] | [[Aggregator Guide]] | [[Plot Format]] | [[Technical Details]]
 
 ---
 
@@ -1193,6 +1193,6 @@ Cost = 30 × $0.12 = $3.60
 
 ---
 
-**Document Version**: 1.0.0
-**Last Updated**: 2025-10-13
+**Document Version**: 1.0.1
+**Last Updated**: 2026-01-10
 **Maintained by**: Proof of Capacity Consortium

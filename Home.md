@@ -42,5 +42,5 @@ Proof of Capacity is an eco-friendly consensus algorithm that uses pre-computed 
 
 ---
 
-**Last Updated**: 2025-10-15
+**Last Updated**: 2026-01-10
 **Maintained by**: Proof of Capacity Consortium

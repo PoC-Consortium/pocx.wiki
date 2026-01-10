@@ -1,9 +1,9 @@
 # PoCX Miner User Guide
 
-**Version**: 1.0.0
-**Last Updated**: 2025-10-13
+**Version**: 1.1.0
+**Last Updated**: 2026-01-10
 
-**Wiki Navigation**: [[Plotter Guide]] | **Miner Guide** *(you are here)* | [[Plot Format]] | [[Technical Details]]
+**Wiki Navigation**: [[Plotter Guide]] | **Miner Guide** *(you are here)* | [[Aggregator Guide]] | [[Plot Format]] | [[Technical Details]]
 
 ---
 
@@ -141,9 +141,13 @@ Create `miner_config.yaml`:
 # Network Configuration
 chains:
   - name: 'PoCX Pool'
-    base_url: 'http://pool.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
     block_time_seconds: 120
+    submission_mode: pool
 
 # Polling Settings
 get_mining_info_interval: 1000
@@ -177,27 +181,38 @@ logfile_max_size: 20
 
 #### Chain Configuration
 
-Each chain represents a mining target (pool, solo node, or proxy).
+Each chain represents a mining target (pool, solo node, or aggregator).
+
+**Transport Types**:
+- `http`: HTTP transport (default)
+- `https`: HTTPS transport (for remote pools)
+- `ipc`: IPC transport (Unix socket / Windows named pipe)
+
+**Authentication Types**:
+- `none`: No authentication (for open pools or testing)
+- `user_pass`: Username/password (Basic auth)
+- `cookie`: Bitcoin Core cookie file (requires cookie_path)
+
+**Submission Modes**:
+- `wallet`: Solo mining - submits best deadline globally (for local node)
+- `pool`: Pool mining - submits per-account (for mining pools)
 
 ```yaml
 chains:
   - name: 'Chain Name'
-    base_url: 'http://pool.example.com:8080/'
-    api_path: 'pocx'
-    auth_token: 'optional-bearer-token'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
     block_time_seconds: 120
+    submission_mode: pool
     target_quality: 1000000
-
-    # Optional: Custom HTTP headers
-    headers:
-      'X-Custom-Header': 'value'
 
     # Optional: Per-account overrides
     accounts:
       - account: 'hex-payload'
         target_quality: 500000
-        headers:
-          'X-Account-Header': 'value'
 ```
 
 **Field Details**:
@@ -205,18 +220,29 @@ chains:
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `name` | String | Yes | - | Human-readable identifier for logs |
-| `base_url` | URL | Yes | - | Base URL including protocol and port |
-| `api_path` | String | Yes | - | JSON-RPC 2.0 endpoint path |
-| `auth_token` | String | No | None | Bearer token for authentication |
+| `rpc_transport` | String | No | http | Transport type (http, https, ipc) |
+| `rpc_host` | String | Yes* | - | Hostname or IP (for http/https) |
+| `rpc_port` | u16 | Yes* | - | Port number (for http/https) |
+| `ipc_path` | String | Yes* | - | Socket path (for ipc transport) |
+| `rpc_auth` | Object | Yes | - | Authentication configuration |
 | `block_time_seconds` | u64 | No | 120 | Expected block time for capacity calculation |
+| `submission_mode` | String | No | pool | Submission mode (pool or wallet) |
 | `target_quality` | u64 | No | None | Only submit if quality < this value |
-| `headers` | Map | No | {} | Custom HTTP headers for all requests |
 | `accounts` | Array | No | [] | Per-account configuration overrides |
 
-**URL Construction**:
+*Required fields depend on transport: `rpc_host`/`rpc_port` for http/https, `ipc_path` for ipc.
+
+**Cookie Paths** (for `type: cookie`):
 ```
-Full endpoint = base_url + api_path
-Example: http://pool.example.com:8080/ + pocx = http://pool.example.com:8080/pocx
+Windows: C:\Users\<user>\AppData\Local\Bitcoin-PoCX\testnet\.cookie
+Linux:   ~/.bitcoin-pocx/testnet/.cookie
+macOS:   ~/Library/Application Support/Bitcoin-PoCX/testnet/.cookie
+```
+
+**IPC Paths** (for `rpc_transport: ipc`):
+```
+Unix:    /home/user/.bitcoin-pocx/testnet/bitcoind.sock
+Windows: \\.\pipe\bitcoin-pocx-testnet
 ```
 
 #### Polling Settings
@@ -556,37 +582,88 @@ Indicates disk issues. Check disk health and plot file integrity.
 
 ### Pool Mining Setup
 
+**Pool with Basic auth** (most common):
 ```yaml
 chains:
   - name: 'My Pool'
-    base_url: 'https://pool.example.com/'
-    api_path: 'pocx'
-    auth_token: 'your-pool-token-here'
-    target_quality: 1000000
+    rpc_transport: https
+    rpc_host: 'pool.pocx.io'
+    rpc_port: 443
+    rpc_auth:
+      type: user_pass
+      username: 'miner'
+      password: 'your-password-here'
     block_time_seconds: 120
+    submission_mode: pool
+    target_quality: 1000000
+```
+
+**Open pool** (no authentication):
+```yaml
+chains:
+  - name: 'Community Pool'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    block_time_seconds: 120
+    submission_mode: pool
 ```
 
 **Pool-specific considerations**:
-- **auth_token**: Obtain from pool registration
+- **rpc_auth**: Obtain credentials from pool registration
 - **target_quality**: Pool may enforce minimum; set yours higher to reduce submissions
-- **headers**: Some pools require custom headers (check pool documentation)
+- **submission_mode**: Use `pool` for pool mining (per-account submission)
 
 ### Solo Mining Setup
 
+**Via HTTP with cookie auth** (recommended):
 ```yaml
 chains:
-  - name: 'Solo Node'
-    base_url: 'http://localhost:8081/'
-    api_path: 'pocx'
+  - name: 'Bitcoin-PoCX Testnet'
+    rpc_transport: http
+    rpc_host: '127.0.0.1'
+    rpc_port: 18332
+    rpc_auth:
+      type: cookie
+      cookie_path: '/home/yourname/.bitcoin-pocx/testnet/.cookie'
     block_time_seconds: 120
+    submission_mode: wallet
+```
+
+**Via IPC socket** (faster for local node):
+```yaml
+chains:
+  - name: 'Bitcoin-PoCX IPC'
+    rpc_transport: ipc
+    ipc_path: '/home/yourname/.bitcoin-pocx/testnet/bitcoind.sock'
+    rpc_auth:
+      type: cookie
+      cookie_path: '/home/yourname/.bitcoin-pocx/testnet/.cookie'
+    block_time_seconds: 120
+    submission_mode: wallet
+```
+
+**Via IPC on Windows**:
+```yaml
+chains:
+  - name: 'Bitcoin-PoCX IPC (Windows)'
+    rpc_transport: ipc
+    ipc_path: '\\.\pipe\bitcoin-pocx-testnet'
+    rpc_auth:
+      type: cookie
+      cookie_path: 'C:\Users\YourName\AppData\Local\Bitcoin-PoCX\testnet\.cookie'
+    block_time_seconds: 120
+    submission_mode: wallet
 ```
 
 **Requirements**:
 - Local node must be running and synchronized
-- Node must expose JSON-RPC endpoint
-- No auth_token typically needed for localhost
+- Node must expose JSON-RPC endpoint or IPC socket
+- Use `submission_mode: wallet` for solo mining
 
-**Performance tip**: Use shorter `get_mining_info_interval` for solo mining to catch blocks quickly.
+**Performance tip**: Use IPC transport for lowest latency with local nodes.
 
 ### Multi-Chain Mining
 
@@ -595,21 +672,33 @@ Mine multiple blockchains simultaneously with priority-based scheduling:
 ```yaml
 chains:
   - name: 'Primary Chain'
-    base_url: 'http://primary.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'primary.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
     block_time_seconds: 240
+    submission_mode: pool
     target_quality: 500000
 
   - name: 'Secondary Chain'
-    base_url: 'http://secondary.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'secondary.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
     block_time_seconds: 120
+    submission_mode: pool
     target_quality: 1000000
 
   - name: 'Tertiary Chain'
-    base_url: 'http://tertiary.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'tertiary.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
     block_time_seconds: 300
+    submission_mode: pool
 ```
 
 **Priority System**:
@@ -630,27 +719,26 @@ Override chain settings for specific accounts:
 ```yaml
 chains:
   - name: 'Multi-Account Pool'
-    base_url: 'http://pool.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
     target_quality: 1000000
 
     accounts:
       - account: '1212121212121212121212121212121212121212'
         target_quality: 500000
-        headers:
-          'X-Account-Priority': 'high'
 
       - account: 'abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd'
         target_quality: 2000000
-        headers:
-          'X-Account-Priority': 'low'
 ```
 
 **Account field**: 40-character hex payload from plot filename (not full address)
 
 **Use cases**:
 - Different quality targets per account
-- Account-specific authentication
 - Pool account segregation
 
 ### Quality Filtering Hierarchy
@@ -667,39 +755,57 @@ Quality filters are applied in order (most restrictive wins):
 - Pool quality: 2,000,000
 - **Effective limit**: 500,000 (most restrictive)
 
-### Network-Specific Settings
+### Authentication Options
 
-#### Custom Headers
+#### No Authentication
 
-Some networks require custom HTTP headers:
+For open pools or testing:
 
 ```yaml
 chains:
-  - name: 'Custom Network'
-    base_url: 'http://network.example.com:8080/'
-    api_path: 'pocx'
-    headers:
-      'X-Miner-ID': 'my-miner-001'
-      'X-Client-Version': '1.0.0'
-      'X-Custom-Auth': 'custom-token'
+  - name: 'Open Pool'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
 ```
 
-Check your pool/network documentation for required headers.
+#### Basic Authentication (Username/Password)
 
-#### Bearer Token Authentication
+For pools requiring login credentials:
 
 ```yaml
 chains:
   - name: 'Authenticated Pool'
-    base_url: 'https://pool.example.com/'
-    api_path: 'pocx'
-    auth_token: 'your-secret-bearer-token-here'
+    rpc_transport: https
+    rpc_host: 'pool.pocx.io'
+    rpc_port: 443
+    rpc_auth:
+      type: user_pass
+      username: 'your-username'
+      password: 'your-password'
+    submission_mode: pool
 ```
 
-Sent as HTTP header:
+#### Cookie File Authentication
+
+For Bitcoin Core-style nodes that use cookie authentication:
+
+```yaml
+chains:
+  - name: 'Local Node'
+    rpc_transport: http
+    rpc_host: '127.0.0.1'
+    rpc_port: 18332
+    rpc_auth:
+      type: cookie
+      cookie_path: '/home/yourname/.bitcoin-pocx/testnet/.cookie'
+    submission_mode: wallet
 ```
-Authorization: Bearer your-secret-bearer-token-here
-```
+
+Cookie file is automatically read and credentials are extracted.
 
 ### On-The-Fly Compression
 
@@ -1249,12 +1355,20 @@ network_capacity = capacity_ratio × 2^40 bytes
 ```yaml
 chains:
   - name: 'Chain 1'
-    base_url: 'http://chain1.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'chain1.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
 
   - name: 'Chain 2'
-    base_url: 'http://chain2.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'chain2.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
 ```
 
 Chains are mined by priority (order in config). See [Multi-Chain Mining](#multi-chain-mining).
@@ -1266,15 +1380,20 @@ Configure your local node:
 ```yaml
 chains:
   - name: 'Solo Node'
-    base_url: 'http://localhost:8081/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: '127.0.0.1'
+    rpc_port: 18332
+    rpc_auth:
+      type: cookie
+      cookie_path: '/home/yourname/.bitcoin-pocx/testnet/.cookie'
     block_time_seconds: 120
+    submission_mode: wallet
 ```
 
 **Requirements**:
 - Node must be running and synchronized
-- JSON-RPC endpoint enabled
-- Correct API path (check node documentation)
+- JSON-RPC endpoint or IPC socket enabled
+- Use `submission_mode: wallet` for solo mining
 
 #### What polling interval should I use?
 
@@ -1302,8 +1421,12 @@ Set `target_quality` to only submit your best nonces:
 ```yaml
 chains:
   - name: 'Pool'
-    base_url: 'http://pool.example.com:8080/'
-    api_path: 'pocx'
+    rpc_transport: http
+    rpc_host: 'pool.example.com'
+    rpc_port: 8080
+    rpc_auth:
+      type: none
+    submission_mode: pool
     target_quality: 1000000  # Only submit if quality < 1,000,000
 ```
 
@@ -1407,6 +1530,6 @@ Only plot at higher compression if:
 
 ---
 
-**Document Version**: 1.0.0
-**Last Updated**: 2025-10-13
+**Document Version**: 1.1.0
+**Last Updated**: 2026-01-10
 **Maintained by**: Proof of Capacity Consortium
