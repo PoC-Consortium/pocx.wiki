@@ -1,7 +1,7 @@
 # PoCX Plotter User Guide
 
-**Version**: 1.0.1
-**Last Updated**: 2026-01-10
+**Version**: 1.1.0
+**Last Updated**: 2026-03-09
 
 **Wiki Navigation**: **Plotter Guide** *(you are here)* | [[Miner Guide]] | [[Aggregator Guide]] | [[Plot Format]] | [[Technical Details]]
 
@@ -27,18 +27,13 @@
 
 ### What is Plotting?
 
-Plotting is the process of pre-computing cryptographic data and storing it on hard drives for use in Proof-of-Capacity (PoC) mining. Plot files contain thousands of pre-calculated hash values that miners use to participate in blockchain consensus without continuous high CPU usage.
-
-### Why Plot Files Are Needed
-
-Unlike Proof-of-Work mining that requires continuous computation, PoC mining uses pre-computed data stored in plot files. Once created, these files enable energy-efficient mining by simply reading stored values from disk rather than recalculating them repeatedly.
+Plotting is the one-time process of pre-computing cryptographic data and storing it on hard drives for use in Proof-of-Capacity (PoC) mining. Unlike Proof-of-Work mining that requires continuous computation, PoC mining reads pre-computed values from disk — making it energy-efficient after the initial plot generation.
 
 ### PoCX Plotter Features
 
-- **High-performance CPU plotting** with automatic SIMD optimization (SSE2/AVX/AVX2/AVX512)
+- **High-performance CPU plotting** with automatic SIMD optimization (SSE2/AVX/AVX2/AVX512/NEON)
 - **GPU acceleration** via OpenCL (Intel/AMD/NVIDIA GPUs)
 - **Multi-GPU support** for parallel plotting
-- **Hybrid CPU+GPU** plotting for maximum throughput
 - **Direct I/O** for optimal disk performance
 - **Resume capability** for interrupted plots
 - **Compression levels** with scalable Proof-of-Work
@@ -57,12 +52,12 @@ Unlike Proof-of-Work mining that requires continuous computation, PoC mining use
 ### Hardware Requirements
 
 #### Minimum
-- **CPU**: x86_64 processor with SSE2 support (all modern 64-bit CPUs)
-- **RAM**: 2 GB
+- **CPU**: x86_64 or aarch64 processor
+- **RAM**: 4 GB (plotter cache alone requires ~2 GiB at X1 + 1 GiB per write buffer)
 - **Storage**: 10 GB for testing (1-10 TB typical for production)
 
 #### Recommended
-- **CPU**: Multi-core processor with AVX2 or AVX512 support
+- **CPU**: Multi-core x86_64 processor with AVX2 or AVX512 support
 - **RAM**: 8-16 GB for optimal performance
 - **Storage**: High-capacity HDDs or SSDs with good sequential write speeds
 
@@ -73,8 +68,8 @@ Unlike Proof-of-Work mining that requires continuous computation, PoC mining use
 
 ### Software Requirements
 
-- **Rust**: 1.91.0-nightly or later (for building from source)
-- **OpenCL**: For building with GPU support, you need OpenCL development headers (Linux: included in `-dev` packages; Windows/macOS: bundled with GPU drivers). For running pre-built binaries with GPU support, only GPU drivers are required
+- **Rust**: 1.91.0 stable or later (for building from source)
+- **OpenCL**: GPU drivers with OpenCL support (OpenCL is loaded dynamically at runtime — no SDK or development headers are needed to build or run)
 
 ---
 
@@ -82,31 +77,28 @@ Unlike Proof-of-Work mining that requires continuous computation, PoC mining use
 
 ### Option 1: Building from Source
 
-#### Step 1: Install Rust Nightly Toolchain
+#### Step 1: Install Rust Toolchain
 
 If you don't have Rust installed, visit [rustup.rs](https://rustup.rs) and follow the installation instructions.
 
 ```bash
-# Install nightly toolchain
-rustup toolchain install nightly --component rustfmt clippy
+# Install stable toolchain
+rustup toolchain install stable --component rustfmt clippy
 
 # Navigate to PoCX directory
 cd /path/to/pocx
-
-# Set nightly as default for this project
-rustup override set nightly
 ```
 
 #### Step 2: Build PoCX Plotter
 
-**CPU-only build** (no OpenCL):
+**Standard build** (includes OpenCL support by default):
 ```bash
 cargo build --release -p pocx_plotter
 ```
 
-**Build with OpenCL support**:
+**CPU-only build** (no OpenCL):
 ```bash
-cargo build --release -p pocx_plotter --features opencl
+cargo build --release -p pocx_plotter --no-default-features
 ```
 
 #### Step 3: Locate Binary
@@ -127,21 +119,23 @@ Pre-built binaries may be available from [GitHub Releases](https://github.com/Po
 
 ### OpenCL Installation (For GPU Support)
 
+OpenCL is loaded dynamically at runtime — no development headers or SDK needed to build. Only the GPU driver's OpenCL ICD (Installable Client Driver) is required.
+
 #### Linux
 
 **Intel GPUs**:
 ```bash
-sudo apt install intel-opencl-icd ocl-icd-opencl-dev
+sudo apt install intel-opencl-icd
 ```
 
 **AMD GPUs**:
 ```bash
-sudo apt install mesa-opencl-icd ocl-icd-opencl-dev
+sudo apt install mesa-opencl-icd
 ```
 
 **NVIDIA GPUs**:
 ```bash
-sudo apt install nvidia-opencl-dev ocl-icd-opencl-dev
+sudo apt install nvidia-opencl-icd
 ```
 
 #### Windows
@@ -198,44 +192,49 @@ pocx_plotter -o
 
 Example output:
 ```
-Platform 0: Intel(R) OpenCL HD Graphics
-  Device 0: Intel(R) UHD Graphics 630 [24 compute units, max workgroup: 256]
+PoCX Plotter 1.0.0
+written by Proof of Capacity Consortium in Rust
 
-Platform 1: NVIDIA CUDA
-  Device 0: NVIDIA GeForce RTX 3080 [68 compute units, max workgroup: 1024]
+*OpenCL Information*
+
+platform 0, Intel(R) OpenCL HD Graphics - OpenCL 2.0
+- device 0, Intel(R) Corporation - Intel(R) UHD Graphics 630, cores=24, kernel_workgroupsize=256
+
+platform 1, NVIDIA CUDA - OpenCL 3.0
+- device 0, NVIDIA Corporation - NVIDIA GeForce RTX 3080, cores=68, kernel_workgroupsize=1024
 ```
 
-Plot using GPU:
+Plot using GPU (auto-detect all compute units):
 
 ```bash
-pocx_plotter -i <address> -p /path/to/plots -w 500 -g 1:0:4096
+pocx_plotter -i <address> -p /path/to/plots -w 500 -g 1:0:0
 ```
 
-**GPU parameter format**: `platform:device:cores`
-- Platform 1, Device 0, 4096 cores
+**GPU parameter format**: `platform:device:compute_units`
+- **platform**: OpenCL platform index (from `-o` output)
+- **device**: Device index within that platform
+- **compute_units**: Number of OpenCL compute units to use, or **0 for auto-detect** (recommended)
 
-### GPU-Only Plotting (No CPU)
+In the example above: Platform 1, Device 0, auto-detect compute units.
 
-When you specify GPU without CPU threads, CPU is automatically disabled:
+> **What are compute units?** Each GPU has a fixed number of OpenCL compute units (CUs). Run `pocx_plotter -o` to see how many your GPU has. Typical values: NVIDIA GPUs have 16–82 CUs, AMD GPUs have 32–80 CUs, Intel integrated GPUs have 16–32 CUs. These are **not** shader cores — a single CU contains many shader cores internally.
+
+### GPU Plotting
+
+When you specify `-g`, CPU hashing is automatically disabled (GPU-only mode):
 
 ```bash
-pocx_plotter -i <address> -p /path/to/plots -w 500 -g 0:0:1024
+pocx_plotter -i <address> -p /path/to/plots -w 500 -g 0:0:0
 ```
 
-### Hybrid CPU+GPU Plotting
-
-Combine both for maximum throughput:
-
-```bash
-pocx_plotter -i <address> -p /path/to/plots -w 1000 -c 8 -g 0:0:2048
-```
+> **Note**: Do not combine `-c` (CPU) and `-g` (GPU) flags. Mixed CPU+GPU mode causes scheduling contention and results in worse performance than GPU-only. Use either CPU or GPU, not both.
 
 ### Multiple GPU Plotting
 
-Plot with multiple GPUs simultaneously:
+Plot with multiple GPUs simultaneously. For best results, use GPUs of the same model to avoid scheduling imbalance:
 
 ```bash
-pocx_plotter -i <address> -p /path/to/plots -w 2000 -g 0:0:2048 -g 0:1:2048
+pocx_plotter -i <address> -p /path/to/plots -w 2000 -g 0:0:0 -g 0:1:0
 ```
 
 ### High Compression Plotting
@@ -251,6 +250,8 @@ pocx_plotter -i <address> -p /path/to/plots -w 500 -x 4
 - `-x 2`: X2 = 2^2 = 4x scaling
 - `-x 3`: X3 = 2^3 = 8x scaling
 - `-x 4`: X4 = 2^4 = 16x scaling
+- `-x 5`: X5 = 2^5 = 32x scaling
+- `-x 6`: X6 = 2^6 = 64x scaling
 
 Higher compression requires exponentially more memory and computation time.
 
@@ -282,16 +283,17 @@ If plotting is interrupted, you can resume using the seed:
 # Original plot command
 pocx_plotter -i <address> -p /plots -w 1000 -n 1
 
-# After interruption, check plot file for seed (in filename)
+# After interruption, check the .tmp file for the seed (in the filename)
 # Format: ADDRESS_SEED_WARPS_X1.tmp
-# Example: 1234567890abcdef_5656565656565656565656565656565656565656565656565656565656565656_1000_X1.tmp
+# Example: 1234567890ABCDEF..._5656565656565656565656565656565656565656565656565656565656565656_1000_X1.tmp
 
-# Resume with seed
+# Resume with seed (case-insensitive)
 pocx_plotter -i <address> -p /plots -w 1000 -n 1 -s 5656565656565656565656565656565656565656565656565656565656565656
 ```
 
 **Requirements for resume**:
 - Must specify `-n 1` (single plot file)
+- Must use a single output path (only one `-p`)
 - Must use same address, path, warps, and compression
 - Seed must be exactly 64 hexadecimal characters
 
@@ -322,10 +324,10 @@ Useful for:
 
 | Flag | Long Form | Type | Default | Description |
 |------|-----------|------|---------|-------------|
-| `-w` | `--warps <warps>` | u64 | 0 | Number of warps to plot (1 warp = 1 GiB) |
-| `-n` | `--num <number>` | u64 | 1 | Number of plot files to generate |
+| `-w` | `--warps <warps>` | u64 | 0 (fill disk) | Number of warps to plot (1 warp = 1 GiB, max: 1,000,000) |
+| `-n` | `--num <number>` | usize | 1 | Number of plot files to generate (0 = fill disk) |
 | `-p` | `--path <path>` | String | `.` | Target disk path(s), can be specified multiple times |
-| `-x` | `--compression <level>` | u8 | 1 | POW scaling factor (2^level) |
+| `-x` | `--compression <level>` | u8 | 1 | POW scaling factor 1–6 (2^level) |
 
 **Warp calculation**:
 - If `-w 0` and `-n` > 0: Auto-calculate warps to fill disk
@@ -336,30 +338,30 @@ Useful for:
 
 | Flag | Long Form | Type | Default | Description |
 |------|-----------|------|---------|-------------|
-| `-c` | `--cpu <threads>` | usize | All cores | Number of CPU threads to use |
+| `-c` | `--cpu <threads>` | u8 | All cores | Number of CPU threads to use (max: 128) |
 
 **Behavior**:
-- Default: Uses all available CPU cores
-- Max: Capped at 2× physical cores
+- Default: Uses all available logical cores (from `num_cpus`)
+- Max: Capped at min(user value, 2× logical cores)
 - If GPU specified without `-c`: CPU threads = 0 (GPU-only mode)
 
 ### OpenCL GPU Options
 
 | Flag | Long Form | Type | Description |
 |------|-----------|------|-------------|
-| `-g` | `--gpu <config>` | String | GPU configuration: `platform:device:cores` |
+| `-g` | `--gpu <config>` | String | GPU configuration: `platform:device:compute_units` |
 | `-o` | `--opencl` | Flag | List OpenCL platforms/devices and exit |
 | `-z` | `--zcb` | Flag | Enable zero-copy buffers (integrated GPUs) |
 | `-k` | `--kws-override <size>` | usize | Override kernel workgroup size |
 
 **GPU configuration format**:
 ```
--g platform_id:device_id:cores
+-g platform_id:device_id:compute_units
 ```
 
 - **platform_id**: OpenCL platform index (from `-o` output)
 - **device_id**: Device index within platform
-- **cores**: Number of cores to use (0 = use all available)
+- **compute_units**: Number of OpenCL compute units to use (0 = auto-detect all available, recommended)
 
 **Zero-copy buffers** (`-z`):
 - Recommended for integrated GPUs (Intel HD Graphics, AMD APUs)
@@ -386,9 +388,10 @@ Useful for:
 - Validation: Cannot exceed 2× available system memory
 
 **Escalate multiplier**:
-- Increases buffer sizes for better performance
-- Memory usage = base × escalate
-- Higher values require more RAM
+- Multiplies both plotter cache and write buffer sizes
+- Write buffer = `1 GiB × escalate` (per buffer); with `-e 2` each buffer is 2 GiB
+- Plotter cache = `2^compression × 1 GiB × escalate` (e.g., X1 default = 2 GiB)
+- Minimum value: 1 (enforced, cannot be 0)
 
 ### Global Flags
 
@@ -472,10 +475,10 @@ GPU plotting can significantly accelerate plot generation, especially for high-c
 
 See [Installation - OpenCL](#opencl-installation-for-gpu-support) section above.
 
-#### Step 2: Build with OpenCL Support
+#### Step 2: Build (OpenCL included by default)
 
 ```bash
-cargo build --release -p pocx_plotter --features opencl
+cargo build --release -p pocx_plotter
 ```
 
 #### Step 3: List Available Devices
@@ -486,61 +489,59 @@ pocx_plotter -o
 
 Example output:
 ```
-OpenCL Platforms and Devices:
+PoCX Plotter 1.0.0
+written by Proof of Capacity Consortium in Rust
 
-Platform 0: Intel(R) OpenCL HD Graphics
-  Device 0: Intel(R) UHD Graphics 630
-    Vendor: Intel(R) Corporation
-    Compute Units: 24
-    Max Workgroup Size: 256
+*OpenCL Information*
 
-Platform 1: NVIDIA CUDA
-  Device 0: NVIDIA GeForce RTX 3080
-    Vendor: NVIDIA Corporation
-    Compute Units: 68
-    Max Workgroup Size: 1024
+platform 0, Intel(R) OpenCL HD Graphics - OpenCL 2.0
+- device 0, Intel(R) Corporation - Intel(R) UHD Graphics 630, cores=24, kernel_workgroupsize=256
+
+platform 1, NVIDIA CUDA - OpenCL 3.0
+- device 0, NVIDIA Corporation - NVIDIA GeForce RTX 3080, cores=68, kernel_workgroupsize=1024
 ```
 
 ### Configuration
 
 #### Basic GPU Plotting
 
-```bash
-pocx_plotter -i <address> -p /plots -w 500 -g 0:0:1024
-```
+Use `0` for compute units to auto-detect (recommended):
 
-**Parameter breakdown**:
-- `-g 0:0:1024`
-  - Platform: 0 (Intel OpenCL)
-  - Device: 0 (first GPU)
-  - Cores: 1024 (use 1024 compute units)
-
-#### Optimal Core Count
-
-**Recommendation**: Start with a multiple of max workgroup size.
-
-For example, if max workgroup size = 256:
-- Try: 256, 512, 1024, 2048
-- Experiment to find best performance
-
-**Auto-detect** (use all cores):
 ```bash
 pocx_plotter -i <address> -p /plots -w 500 -g 0:0:0
 ```
 
-Setting cores to `0` uses all available compute units.
+**Parameter breakdown**:
+- `-g 0:0:0`
+  - Platform: 0 (first OpenCL platform)
+  - Device: 0 (first GPU on that platform)
+  - Compute units: 0 (auto-detect — use all available CUs)
+
+#### Manual Compute Unit Count
+
+You can specify a specific number of compute units instead of auto-detect. Use `pocx_plotter -o` to see how many CUs your GPU has, then specify that number or lower:
+
+```bash
+# RTX 3080 has 68 CUs — use all of them
+pocx_plotter -i <address> -p /plots -w 500 -g 1:0:68
+
+# Use fewer CUs to reduce VRAM usage or leave headroom
+pocx_plotter -i <address> -p /plots -w 500 -g 1:0:34
+```
+
+The value is capped at the device's maximum compute units. In most cases, **auto-detect (`0`) is the best choice**.
 
 #### Multi-GPU Setup
 
 Plot with multiple GPUs for maximum throughput:
 
 ```bash
-pocx_plotter -i <address> -p /plots -w 2000 -g 0:0:2048 -g 1:0:4096
+pocx_plotter -i <address> -p /plots -w 2000 -g 0:0:0 -g 1:0:0
 ```
 
 This uses:
-- Platform 0, Device 0 with 2048 cores
-- Platform 1, Device 0 with 4096 cores
+- Platform 0, Device 0 with auto-detected CUs
+- Platform 1, Device 0 with auto-detected CUs
 
 ### Integrated vs Discrete GPUs
 
@@ -549,7 +550,7 @@ This uses:
 Use zero-copy buffers to reduce memory usage:
 
 ```bash
-pocx_plotter -i <address> -p /plots -w 500 -g 0:0:1024 -z
+pocx_plotter -i <address> -p /plots -w 500 -g 0:0:0 -z
 ```
 
 The `-z` flag enables zero-copy buffers, reducing GPU memory usage by 50%.
@@ -559,24 +560,23 @@ The `-z` flag enables zero-copy buffers, reducing GPU memory usage by 50%.
 Do not use zero-copy buffers for discrete GPUs with dedicated VRAM:
 
 ```bash
-pocx_plotter -i <address> -p /plots -w 500 -g 0:0:4096
+pocx_plotter -i <address> -p /plots -w 500 -g 0:0:0
 ```
 
 ### Performance Tips
 
-1. **Start with GPU-only** mode to test maximum GPU performance:
+1. **Use auto-detect** for compute units (recommended):
    ```bash
-   pocx_plotter -i <address> -p /plots -w 100 -g 0:0:2048
+   pocx_plotter -i <address> -p /plots -w 100 -g 0:0:0
    ```
 
-2. **Add CPU** if GPU isn't fully utilized:
-   ```bash
-   pocx_plotter -i <address> -p /plots -w 100 -c 4 -g 0:0:2048
-   ```
+2. **Don't mix CPU and GPU** — use one or the other for best throughput
 
-3. **Benchmark** to compare configurations:
+3. **Use matching GPU models** when plotting with multiple GPUs to avoid scheduling imbalance
+
+4. **Benchmark** to compare configurations:
    ```bash
-   pocx_plotter -i <address> -b -w 100 -g 0:0:2048
+   pocx_plotter -i <address> -b -w 100 -g 0:0:0
    ```
 
 ### Memory Requirements
@@ -585,15 +585,17 @@ GPU plotting requires VRAM based on configuration:
 
 **Formula**:
 ```
-VRAM = 2 × cores × workgroup_size × 256 KiB
+VRAM = 2 × compute_units × workgroup_size × 256 KiB
 ```
 
-**Example** (36 cores, workgroup 256):
+**Example** (RTX 3080: 68 CUs, workgroup size 1024):
 ```
-VRAM = 2 × 36 × 256 × 256 KiB = 4.5 GiB
+VRAM = 2 × 68 × 1024 × 256 KiB = 34 GiB
 ```
 
-The plotter validates VRAM availability at startup and will error if insufficient.
+Since this exceeds the RTX 3080's 10 GiB VRAM, the plotter will error at startup. In this case, manually specify fewer CUs to fit within VRAM (e.g., `-g 1:0:20`).
+
+When using auto-detect (`0`), the CU count equals the device's maximum. If that exceeds VRAM, reduce the CU count manually until it fits.
 
 ### Troubleshooting GPU Issues
 
@@ -609,17 +611,17 @@ See [Troubleshooting - OpenCL Issues](#opencl-issues) section below.
 PoCX Plotter 1.0.0
 written by Proof of Capacity Consortium in Rust
 
-CPU: AMD Ryzen 9 5950X 16-Core Processor [using 32 of 32 cores + AVX2]
-RAM: Total=64.0 GiB, Available=48.2 GiB, Usage=12.5 GiB
-     Cache(Plotter)=2.0 GiB x1, Cache(HDD)=1.0 GiB x1 x3, Cache(GPU)=0.5 GiB
+CPU: AMD Ryzen 9 5950X 16-Core Processor [using 32 of 32 cores + Avx2]
+RAM: Total=64.00 GiB, Available=48.20 GiB, Usage=5.00 GiB
+     Cache(Plotter)=2.00 GiB x1 (escalation), Cache(HDD)=1.00 GiB x1 (escalation) x3 (disks), Cache(GPU)=0.00 GiB,
 
 Address       : pocx1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqc5hpgp
 Address Hex   : 1212121212121212121212121212121212121212 (network-independent payload)
-Compression   : 2(X1)
-Output path(s): [/mnt/disk1, /mnt/disk2, /mnt/disk3]
-Files to plot : [1, 1, 1]
-Warps per file: [1024, 1024, 1024]
-Total warps   : 3072
+Compression    : 2(X1)
+Output path(s) : ["/mnt/disk1", "/mnt/disk2", "/mnt/disk3"]
+Files to plot  : [1, 1, 1]
+Warps per file : [1024, 1024, 1024]
+Total warps    : 3072
 
 Starting plotting...
 ```
@@ -652,11 +654,11 @@ Writing: [███████████████░░░░░░░░�
 ### Completion Message
 
 ```
-Generated 12,582,912 nonces in 3h 24m 18s, 425.3 MiB/s, 15.2 warps/h.
+Generated 12582912 nonces in 3h24m18s, 425.30 MiB/s, 15.20 warps/h.
 ```
 
 **Statistics**:
-- **Nonces**: Total nonces generated (4096 nonces = 1 warp)
+- **Nonces**: Total nonces hashed (`2^compression × warps × 4096`)
 - **Time**: Total plotting duration
 - **Speed**: Average throughput in MiB/s
 - **Rate**: Average warps per hour
@@ -678,10 +680,10 @@ Generated 12,582,912 nonces in 3h 24m 18s, 425.3 MiB/s, 15.2 warps/h.
 <ADDRESS_HEX>_<SEED_HEX>_<WARPS>_X<COMPRESSION>.<extension>
 ```
 
-- **ADDRESS_HEX**: 40 hex chars (20 bytes) - network-independent
-- **SEED_HEX**: 64 hex chars (32 bytes) - random or specified
+- **ADDRESS_HEX**: 40 uppercase hex chars (20 bytes) - network-independent
+- **SEED_HEX**: 64 uppercase hex chars (32 bytes) - random or specified
 - **WARPS**: Number of warps (1 warp = 1 GiB)
-- **COMPRESSION**: X1, X2, X4, etc.
+- **COMPRESSION**: X1, X2, X3, X4, X5, or X6
 - **Extension**: `.tmp` during plotting, `.pocx` when complete
 
 ### Verification
@@ -704,11 +706,16 @@ This performs a quick sanity check by verifying one nonce in each scoop. For ful
 
 The plotter automatically detects and uses the best available SIMD instruction set:
 
+**x86/x86_64:**
 - **AVX-512F**: 64 bytes/instruction (fastest)
 - **AVX2**: 32 bytes/instruction
 - **AVX**: 32 bytes/instruction
 - **SSE2**: 16 bytes/instruction (baseline)
-- **Fallback**: Scalar operations (slowest)
+
+**ARM:**
+- **NEON**: Enabled automatically on aarch64
+
+**Fallback**: Scalar operations (slowest, used when no SIMD detected)
 
 **Check detection** in startup output:
 ```
@@ -728,12 +735,11 @@ pocx_plotter -i <address> -p /plots -w 500 -c 16
 
 **Recommendations**:
 - Start with all cores (default)
-- If system becomes unresponsive, reduce to 75-90% of cores
-- For hybrid CPU+GPU, reduce CPU threads to avoid bottlenecks
+- If system becomes unresponsive, reduce to 75-90% of cores or use `-l` for low priority
 
 #### Thread Pinning
 
-The plotter automatically pins threads to physical CPU cores for better cache locality. No configuration needed.
+The plotter automatically sets thread affinity (Linux/macOS: hard-pinned via `core_affinity`, Windows: ideal processor hint). Threads are distributed across available logical cores in round-robin order. No configuration needed.
 
 ### Memory Optimization
 
@@ -825,13 +831,10 @@ Test different configurations without writing files:
 pocx_plotter -i <address> -b -w 100
 
 # GPU only
-pocx_plotter -i <address> -b -w 100 -g 0:0:2048
-
-# Hybrid
-pocx_plotter -i <address> -b -w 100 -c 8 -g 0:0:2048
+pocx_plotter -i <address> -b -w 100 -g 0:0:0
 ```
 
-Compare output speeds to determine optimal configuration.
+Compare output speeds to determine whether CPU or GPU is faster for your hardware.
 
 ### Low Priority Mode
 
@@ -934,7 +937,7 @@ Permission denied: /path/to/plots
 **Error**:
 ```
 No OpenCL platforms found.
-OpenCL runtime is installed but no compatible GPU detected.
+OpenCL runtime is not installed or no compatible GPU detected.
 ```
 
 **Solutions**:
@@ -947,7 +950,7 @@ OpenCL runtime is installed but no compatible GPU detected.
 
 **Error**:
 ```
-OpenCL platform 2 does not exist
+Error: Selected OpenCL platform doesn't exist.
 ```
 
 **Solutions**:
@@ -959,11 +962,11 @@ OpenCL platform 2 does not exist
 
 **Error**:
 ```
-Not enough GPU memory. Required: 4096 MiB, Available: 2048 MiB
+Error: Not enough GPU-memory. Please reduce number of cores.
 ```
 
 **Solutions**:
-1. **Reduce core count**: `-g 0:0:1024` instead of `-g 0:0:4096`
+1. **Reduce compute unit count**: `-g 0:0:16` instead of `-g 0:0:0`
 2. **Enable zero-copy** (integrated GPUs only): `-z`
 3. **Use CPU plotting** instead
 
@@ -1019,9 +1022,9 @@ Failed to build OpenCL kernel: ...
 - Plotting speed same as CPU-only
 
 **Solutions**:
-1. **Verify OpenCL build**: Rebuild with `--features opencl`
+1. **Verify OpenCL build**: Ensure built with default features (not `--no-default-features`)
 2. **Check GPU parameter**: Ensure `-g` flag is correct
-3. **Increase core count**: Try higher values
+3. **Use auto-detect**: Try `-g 0:0:0` to use all available CUs
 4. **Check GPU power management**: Disable power saving
 
 ### File Corruption
@@ -1074,7 +1077,7 @@ Resume seed does not match plot file
 - You have abundant RAM and CPU resources
 - You want to participate in higher-difficulty mining
 
-Higher compression (X2, X4, X8) requires exponentially more:
+Higher compression (X2–X6) requires exponentially more:
 - Computation time
 - Memory usage
 - Power consumption
@@ -1085,7 +1088,7 @@ Higher compression (X2, X4, X8) requires exponentially more:
 1. Note the seed from the filename during plotting
 2. If interrupted, use the same seed with `-s` flag
 3. Must use identical parameters (address, warps, compression)
-4. Only works with single file (`-n 1`)
+4. Only works with single file (`-n 1`) and single path (one `-p`)
 
 **No automatic resume**: You must manually provide the seed.
 
@@ -1122,8 +1125,8 @@ PoCX plot files store only the 20-byte address payload (network-independent form
 **Common causes**:
 1. **Thermal throttling**: GPU overheating, clean dust/improve cooling
 2. **Power limit**: GPU not receiving enough power
-3. **Wrong configuration**: Try different core counts
-4. **CPU bottleneck**: Try GPU-only mode (no `-c` flag)
+3. **Wrong configuration**: Try auto-detect (`-g platform:device:0`)
+4. **Mixed CPU+GPU mode**: Don't combine `-c` and `-g` — use GPU-only
 5. **Driver issues**: Update to latest GPU drivers
 
 #### What's the difference between warps and nonces?
@@ -1193,6 +1196,6 @@ Cost = 30 × $0.12 = $3.60
 
 ---
 
-**Document Version**: 1.0.1
-**Last Updated**: 2026-01-10
+**Document Version**: 1.1.0
+**Last Updated**: 2026-03-09
 **Maintained by**: Proof of Capacity Consortium
