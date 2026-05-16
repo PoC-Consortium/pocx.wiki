@@ -1,7 +1,7 @@
 # PoCX Plotter User Guide
 
-**Version**: 1.1.0
-**Last Updated**: 2026-03-09
+**Version**: 1.2.0
+**Last Updated**: 2026-05-16
 
 **Wiki Navigation**: **Plotter Guide** *(you are here)* | [[Miner Guide]] | [[Aggregator Guide]] | [[Plot Format]] | [[Technical Details]]
 
@@ -10,6 +10,8 @@
 ## Table of Contents
 
 - [Introduction](#introduction)
+- [Choosing a Plotter (v1 vs v2)](#choosing-a-plotter-v1-vs-v2)
+- [PoCX Plotter v2 (Recommended)](#pocx-plotter-v2-recommended)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -41,6 +43,117 @@ Plotting is the one-time process of pre-computing cryptographic data and storing
 
 ---
 
+## Choosing a Plotter (v1 vs v2)
+
+PoCX ships **two plotter binaries**. Pick the one that matches your hardware:
+
+| Plotter | Binary | Recommended for | GPU memory required |
+|---------|--------|------------------|---------------------|
+| **v2** *(recommended default)* | `pocx_plotter_v2` | Most users. GPU-fused pipeline runs scatter / shuffle / helix compression on the GPU; host needs only ~1 GiB per write buffer. Also has the best CPU fallback. | **3 GiB minimum** (2 GiB ring buffer + 1 GiB compressed buffer) |
+| **v1** *(legacy / low-VRAM fallback)* | `pocx_plotter` | Low-end / older GPUs with **less than 3 GiB** VRAM, or systems where v2 cannot allocate. Compression is performed on the host with looser GPU memory requirements. | Significantly lower than v2 |
+
+**Quick rule:** use `pocx_plotter_v2`. Only fall back to `pocx_plotter` (v1) when your GPU has less than 3 GiB of memory, or when v2 errors with "Not enough GPU-memory" and you cannot reduce compute units further.
+
+Both plotters produce **identical, on-disk-compatible** `.pocx` files — you can mix plots created by v1 and v2 freely.
+
+The rest of this guide documents `pocx_plotter` (v1) in depth. v2 has the same flag philosophy with a small set of differences described in the next section.
+
+---
+
+## PoCX Plotter v2 (Recommended)
+
+`pocx_plotter_v2` is the GPU-fused successor to `pocx_plotter`. It performs scatter, shuffle, and helix compression directly on the GPU using a ring-buffer pipeline, which dramatically reduces host memory pressure (~1 GiB per write buffer instead of 2 GiB × 2^compression on the host).
+
+### Installation
+
+Same Rust toolchain as v1 (stable 1.75.0 or later). Build with:
+
+```bash
+# With OpenCL support (default)
+cargo build --release -p pocx_plotter_v2
+
+# CPU-only build
+cargo build --release -p pocx_plotter_v2 --no-default-features
+
+# Binary location
+./target/release/pocx_plotter_v2
+```
+
+### Quick Start
+
+```bash
+# CPU plotting (10 warps = ~10 GiB) — default when neither -c nor -g is given
+pocx_plotter_v2 -i <address> -p /path/to/plots -w 10
+
+# GPU plotting (first GPU, auto-detect all compute units)
+pocx_plotter_v2 -i <address> -p /path/to/plots -w 10 -g 0:0
+
+# Compression level 4 (2^4 = 16× POC2 difficulty)
+pocx_plotter_v2 -i <address> -p /path/to/plots -w 10 -x 4
+
+# Resume a single interrupted plot
+pocx_plotter_v2 -i <address> -p /path/to/plots -w 10 -s <64-char-hex-seed>
+
+# Multi-path resume (one seed per -p path, requires -n 1)
+pocx_plotter_v2 -i <address> -p /disk1 -p /disk2 -w 10 -s <seed1> -s <seed2>
+
+# GPU with async write (extra buffer to overlap GPU computation with disk I/O)
+pocx_plotter_v2 -i <address> -p /plots -w 1000 -g 0:0 -a
+```
+
+### Command-Line Options
+
+| Flag | Long Form | Type | Default | Description |
+|------|-----------|------|---------|-------------|
+| `-i` | `--id <address>` | String | — | PoC mining address (**required**) |
+| `-w` | `--warps <warps>` | u64 | — | Warps to plot per file (1 warp = 1 GiB, **required**, max 1,000,000) |
+| `-p` | `--path <path>` | String (repeatable) | cwd | Target disk path; repeat for multi-path plotting |
+| `-n` | `--num <number>` | u64 | 1 | Number of plot files per path |
+| `-x` | `--compression <level>` | u8 | 1 | Compression level 1–6 (2^level scaling) |
+| `-s` | `--seed <hex>` | String (repeatable) | random | 64-hex-char resume seed, one per `-p` path; requires `-n 1` |
+| `-g` | `--gpu <plat:dev[:cores]>` | String | — | GPU configuration; conflicts with `-c`. When `-g` is used without `:cores`, all compute units are used |
+| `-c` | `--cpu <threads>` | usize | auto | CPU-only mode with N threads (0 = auto-detect); conflicts with `-g` |
+| `-e` | `--escalate <multiplier>` | u64 | 1 | Write buffer size multiplier (1 GiB × multiplier per buffer) |
+| `-a` | `--async-write` | flag | off | Allocate an extra write buffer to overlap GPU and disk I/O |
+| `-d` | `--ddio` | flag | off | Disable direct I/O |
+| `-b` | `--bench` | flag | off | Benchmark mode (no file writes) |
+| `-o` | `--opencl` | flag | off | List OpenCL platforms and devices, then exit |
+| `-q` | `--quiet` | flag | off | Suppress verbose output |
+| `-l` | `--lowprio` | flag | off | Run with low process priority |
+| `-k` | `--kws-override <size>` | usize | 0 | Override GPU kernel workgroup size (advanced) |
+
+**Compute defaults**: if neither `-c` nor `-g` is given, v2 defaults to **CPU auto-detect** (all logical cores). Pass `-g 0:0` for GPU mode.
+
+### GPU Memory Requirements
+
+GPU plotting in v2 requires a minimum of **3 GiB GPU memory**:
+- 2 GiB on-GPU ring buffer
+- 1 GiB compressed buffer
+
+The plotter auto-adjusts kernel workgroup sizes when `CL_DEVICE_MAX_MEM_ALLOC_SIZE` is small (common on iGPUs), but it cannot work below the 3 GiB floor.
+
+**If your GPU has less than 3 GiB**:
+1. Use CPU mode: `pocx_plotter_v2 -c 0` (auto-detect threads), or
+2. Use the v1 plotter (`pocx_plotter`), which has significantly lower GPU memory requirements.
+
+### Differences from v1
+
+- **GPU pipeline**: v2 fuses scatter / shuffle / helix on the GPU. Host memory usage stays roughly constant (~1 GiB per write buffer × escalate), independent of compression level. v1's host cache grows as `2^compression × 1 GiB`.
+- **Seeds**: v2 accepts **one seed per `-p` path** (multi-path resume). v1 supports a single global seed only.
+- **Compression range**: both support `-x 1` through `-x 6`.
+- **Removed flags**: v2 has no `-z` / `--zcb` (zero-copy buffers) — the ring-buffer design covers that use case implicitly. There is also no `-m` / memory limit flag — host memory is bounded by design.
+- **Added flag**: v2 adds `-a` / `--async-write` to allocate an extra write buffer for GPU/disk overlap.
+- **Default compute**: both v1 and v2 default to CPU auto-detect when neither `-c` nor `-g` is given; passing `-g plat:dev` without `-c` switches to GPU-only.
+
+### When to Stick with v1
+
+Use `pocx_plotter` (v1) instead if:
+- Your GPU has less than 3 GiB of memory.
+- You see "Not enough GPU-memory" from v2 and reducing compute units (`-g plat:dev:N`) does not help.
+- You are intentionally plotting at very high compression (e.g. `-x 6`) and have abundant host RAM but limited VRAM.
+
+---
+
 ## Requirements
 
 ### Operating Systems
@@ -68,7 +181,7 @@ Plotting is the one-time process of pre-computing cryptographic data and storing
 
 ### Software Requirements
 
-- **Rust**: 1.91.0 stable or later (for building from source)
+- **Rust**: 1.75.0 stable or later (for building from source)
 - **OpenCL**: GPU drivers with OpenCL support (OpenCL is loaded dynamically at runtime — no SDK or development headers are needed to build or run)
 
 ---
@@ -158,6 +271,8 @@ OpenCL is included with macOS (deprecated in 10.14+ but still functional).
 ---
 
 ## Quick Start
+
+> The sections from here through "FAQ" document **`pocx_plotter` (v1)**. For `pocx_plotter_v2` (recommended for most users), see [PoCX Plotter v2 (Recommended)](#pocx-plotter-v2-recommended) above.
 
 ### Basic CPU Plotting
 
@@ -1196,6 +1311,6 @@ Cost = 30 × $0.12 = $3.60
 
 ---
 
-**Document Version**: 1.1.0
-**Last Updated**: 2026-03-09
+**Document Version**: 1.2.0
+**Last Updated**: 2026-05-16
 **Maintained by**: Proof of Capacity Consortium

@@ -86,7 +86,7 @@ The aggregator:
 
 ### Software Requirements
 
-- **Rust**: 1.91.0-nightly or later (for building from source)
+- **Rust**: 1.75.0 stable or later (for building from source)
 - **Network**: Internet connection to upstream pool or local wallet
 - **Upstream**: Pool URL or wallet RPC endpoint
 
@@ -96,17 +96,13 @@ The aggregator:
 
 ### Option 1: Building from Source
 
-#### Step 1: Install Rust Nightly Toolchain
+#### Step 1: Install Rust Stable Toolchain
 
 If you don't have Rust installed, visit [rustup.rs](https://rustup.rs) and follow the installation instructions.
 
 ```bash
-# Install nightly toolchain
-rustup toolchain install nightly --component rustfmt clippy
-
-# Set nightly as default for PoCX project
-cd pocx
-rustup override set nightly
+# Install stable toolchain (1.75.0 or later)
+rustup toolchain install stable --component rustfmt clippy
 ```
 
 #### Step 2: Clone the Repository
@@ -164,9 +160,6 @@ server:
   auth:
     enabled: false
 
-# Expected block time in seconds
-block_time_secs: 120
-
 # Upstream pool or wallet configuration
 upstream:
   name: "primary_pool"
@@ -175,7 +168,9 @@ upstream:
   rpc_port: 8080
   rpc_auth:
     type: none
-  submission_mode: pool  # or "wallet" for solo mining
+  submission_mode: pool        # or "wallet" for solo mining
+  # Expected block time in seconds (PoCX: 120, Burst: 240). Default: 120.
+  block_time_secs: 120
 
 # Cache settings
 cache:
@@ -187,7 +182,7 @@ database:
   path: "aggregator.db"
   retention_days: 7
 
-# Dashboard settings (optional)
+# Dashboard settings (optional - omit the block entirely to disable)
 dashboard:
   enabled: true
   listen_address: "0.0.0.0:8081"
@@ -222,23 +217,13 @@ server:
   - **`basic_auth`**: Username and password for Basic auth
   - When enabled, miners must provide credentials to connect
 
-```yaml
-block_time_secs: 120
-```
-
-- **`block_time_secs`**: Expected block time in seconds
-  - Used for network capacity calculation and database retention
-  - PoCX: 120 seconds, Burst: 240 seconds
-  - Default: `120`
-
 #### Upstream Configuration
 
-The aggregator connects to an upstream pool or wallet using configurable transport and authentication.
+The aggregator connects to a single upstream pool or wallet using configurable transport and authentication.
 
 **Transport Types**:
 - `http`: HTTP transport (default)
 - `https`: HTTPS transport (for remote pools)
-- `ipc`: IPC transport (Unix socket / Windows named pipe)
 
 **Authentication Types**:
 - `none`: No authentication
@@ -254,13 +239,13 @@ upstream:
   rpc_auth:
     type: none
   submission_mode: pool
+  block_time_secs: 120
 ```
 
 - **`name`**: Friendly name for the upstream (used in logs)
-- **`rpc_transport`**: Transport type (`http`, `https`, or `ipc`)
-- **`rpc_host`**: Hostname or IP address (for http/https)
-- **`rpc_port`**: Port number (for http/https)
-- **`ipc_path`**: Socket path (for ipc transport only)
+- **`rpc_transport`**: Transport type (`http` or `https`)
+- **`rpc_host`**: Hostname or IP address
+- **`rpc_port`**: Port number
 - **`rpc_auth`**: Authentication configuration
   - `type: none` - No authentication
   - `type: user_pass` with `username` and `password` - Basic auth
@@ -269,29 +254,36 @@ upstream:
   - `pool`: Per-account best tracking (recommended for pools)
   - `wallet`: Global best tracking (recommended for solo mining)
   - Default: `pool`
+- **`block_time_secs`**: Expected block time in seconds, used for capacity estimation and PoC time
+  - PoCX: 120, Burst: 240
+  - Default: `120`
 
-**Example: IPC upstream to local wallet (Unix)**:
+**Example: Local Bitcoin-PoCX node with cookie auth (Linux)**:
 ```yaml
 upstream:
   name: "local_wallet"
-  rpc_transport: ipc
-  ipc_path: "/home/user/.bitcoin-pocx/testnet/bitcoind.sock"
+  rpc_transport: http
+  rpc_host: "127.0.0.1"
+  rpc_port: 18332
   rpc_auth:
     type: cookie
     cookie_path: "/home/user/.bitcoin-pocx/testnet/.cookie"
   submission_mode: wallet
+  block_time_secs: 120
 ```
 
-**Example: IPC upstream to local wallet (Windows)**:
+**Example: Local Bitcoin-PoCX node with cookie auth (Windows)**:
 ```yaml
 upstream:
   name: "local_wallet"
-  rpc_transport: ipc
-  ipc_path: '\\.\pipe\bitcoin-pocx-testnet'
+  rpc_transport: http
+  rpc_host: "127.0.0.1"
+  rpc_port: 18332
   rpc_auth:
     type: cookie
     cookie_path: 'C:\Users\YourName\AppData\Local\Bitcoin-PoCX\testnet\.cookie'
   submission_mode: wallet
+  block_time_secs: 120
 ```
 
 **Example: HTTPS upstream with Basic auth**:
@@ -306,6 +298,7 @@ upstream:
     username: "aggregator"
     password: "your-password"
   submission_mode: pool
+  block_time_secs: 120
 ```
 
 #### Cache Settings
@@ -482,12 +475,14 @@ Best for solo mining to local wallet:
 ```yaml
 upstream:
   name: "local_wallet"
-  rpc_transport: ipc
-  ipc_path: "/home/user/.bitcoin-pocx/testnet/bitcoind.sock"
+  rpc_transport: http
+  rpc_host: "127.0.0.1"
+  rpc_port: 18332
   rpc_auth:
     type: cookie
     cookie_path: "/home/user/.bitcoin-pocx/testnet/.cookie"
   submission_mode: wallet
+  block_time_secs: 120
 ```
 
 **Behavior**:

@@ -70,7 +70,7 @@ The PoCX miner:
 
 ### Software Requirements
 
-- **Rust**: 1.91.0-nightly or later (for building from source)
+- **Rust**: 1.75.0 stable or later (for building from source)
 - **Network**: Internet connection to mining pool or solo node
 - **Plot Files**: Pre-generated PoCX format plots (create with [[Plotter Guide|pocx_plotter]])
 
@@ -90,19 +90,16 @@ The PoCX miner:
 
 ### Option 1: Building from Source
 
-#### Step 1: Install Rust Nightly Toolchain
+#### Step 1: Install Rust Stable Toolchain
 
 If you don't have Rust installed, visit [rustup.rs](https://rustup.rs) and follow the installation instructions.
 
 ```bash
-# Install nightly toolchain
-rustup toolchain install nightly --component rustfmt clippy
+# Install stable toolchain (1.75.0 or later)
+rustup toolchain install stable --component rustfmt clippy
 
 # Navigate to PoCX directory
 cd /path/to/pocx
-
-# Set nightly as default for this project
-rustup override set nightly
 ```
 
 #### Step 2: Build PoCX Miner
@@ -186,7 +183,6 @@ Each chain represents a mining target (pool, solo node, or aggregator).
 **Transport Types**:
 - `http`: HTTP transport (default)
 - `https`: HTTPS transport (for remote pools)
-- `ipc`: IPC transport (Unix socket / Windows named pipe)
 
 **Authentication Types**:
 - `none`: No authentication (for open pools or testing)
@@ -220,29 +216,20 @@ chains:
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `name` | String | Yes | - | Human-readable identifier for logs |
-| `rpc_transport` | String | No | http | Transport type (http, https, ipc) |
-| `rpc_host` | String | Yes* | - | Hostname or IP (for http/https) |
-| `rpc_port` | u16 | Yes* | - | Port number (for http/https) |
-| `ipc_path` | String | Yes* | - | Socket path (for ipc transport) |
-| `rpc_auth` | Object | Yes | - | Authentication configuration |
+| `rpc_transport` | String | No | http | Transport type (http, https) |
+| `rpc_host` | String | No | 127.0.0.1 | Hostname or IP address |
+| `rpc_port` | u16 | No | 8080 | Port number |
+| `rpc_auth` | Object | No | type: none | Authentication configuration |
 | `block_time_seconds` | u64 | No | 120 | Expected block time for capacity calculation |
 | `submission_mode` | String | No | pool | Submission mode (pool or wallet) |
 | `target_quality` | u64 | No | None | Only submit if quality < this value |
 | `accounts` | Array | No | [] | Per-account configuration overrides |
-
-*Required fields depend on transport: `rpc_host`/`rpc_port` for http/https, `ipc_path` for ipc.
 
 **Cookie Paths** (for `type: cookie`):
 ```
 Windows: C:\Users\<user>\AppData\Local\Bitcoin-PoCX\testnet\.cookie
 Linux:   ~/.bitcoin-pocx/testnet/.cookie
 macOS:   ~/Library/Application Support/Bitcoin-PoCX/testnet/.cookie
-```
-
-**IPC Paths** (for `rpc_transport: ipc`):
-```
-Unix:    /home/user/.bitcoin-pocx/testnet/bitcoind.sock
-Windows: \\.\pipe\bitcoin-pocx-testnet
 ```
 
 #### Polling Settings
@@ -618,7 +605,7 @@ chains:
 
 ### Solo Mining Setup
 
-**Via HTTP with cookie auth** (recommended):
+**Linux/macOS with cookie auth** (recommended):
 ```yaml
 chains:
   - name: 'Bitcoin-PoCX Testnet'
@@ -632,25 +619,13 @@ chains:
     submission_mode: wallet
 ```
 
-**Via IPC socket** (faster for local node):
+**Windows with cookie auth**:
 ```yaml
 chains:
-  - name: 'Bitcoin-PoCX IPC'
-    rpc_transport: ipc
-    ipc_path: '/home/yourname/.bitcoin-pocx/testnet/bitcoind.sock'
-    rpc_auth:
-      type: cookie
-      cookie_path: '/home/yourname/.bitcoin-pocx/testnet/.cookie'
-    block_time_seconds: 120
-    submission_mode: wallet
-```
-
-**Via IPC on Windows**:
-```yaml
-chains:
-  - name: 'Bitcoin-PoCX IPC (Windows)'
-    rpc_transport: ipc
-    ipc_path: '\\.\pipe\bitcoin-pocx-testnet'
+  - name: 'Bitcoin-PoCX Testnet (Windows)'
+    rpc_transport: http
+    rpc_host: '127.0.0.1'
+    rpc_port: 18332
     rpc_auth:
       type: cookie
       cookie_path: 'C:\Users\YourName\AppData\Local\Bitcoin-PoCX\testnet\.cookie'
@@ -658,12 +633,25 @@ chains:
     submission_mode: wallet
 ```
 
+**With explicit RPC username/password** (`bitcoin.conf` rpcuser/rpcpassword):
+```yaml
+chains:
+  - name: 'Bitcoin-PoCX Testnet (User/Pass)'
+    rpc_transport: http
+    rpc_host: '127.0.0.1'
+    rpc_port: 18332
+    rpc_auth:
+      type: user_pass
+      username: 'rpcuser'
+      password: 'rpcpassword'
+    block_time_seconds: 120
+    submission_mode: wallet
+```
+
 **Requirements**:
 - Local node must be running and synchronized
-- Node must expose JSON-RPC endpoint or IPC socket
+- Node must expose its JSON-RPC endpoint
 - Use `submission_mode: wallet` for solo mining
-
-**Performance tip**: Use IPC transport for lowest latency with local nodes.
 
 ### Multi-Chain Mining
 
@@ -1070,10 +1058,10 @@ Set to power of 2: 2, 4, 8, 16, 32, 64, 128
 - Connection immediately fails
 
 **Solutions**:
-1. Verify `auth_token` is correct
-2. Check pool account is active
-3. Verify custom headers if required
-4. Contact pool support for token issues
+1. Verify `rpc_auth` is correct (username/password, or cookie path)
+2. For `type: cookie`, ensure the file exists and the miner can read it
+3. Check pool/node account is active
+4. Contact pool support for credential issues
 
 #### Timeout Errors
 

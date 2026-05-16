@@ -6,7 +6,7 @@ Welcome to the PoCX documentation wiki. PoCX is a high-performance Proof-of-Capa
 
 ### User Guides
 
-- **[[Plotter Guide]]** - Complete guide to creating PoCX plot files
+- **[[Plotter Guide]]** - Complete guide to creating PoCX plot files. Two plotters are shipped: **`pocx_plotter_v2`** is recommended for most users (GPU-fused pipeline, minimal host memory); **`pocx_plotter`** (v1) remains the fallback for GPUs with less than 3 GiB of memory.
 - **[[Miner Guide]]** - Mining configuration and operation guide
 - **[[Aggregator Guide]]** - Mining proxy/aggregator configuration and operation guide
 
