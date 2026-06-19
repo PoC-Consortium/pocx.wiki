@@ -354,10 +354,10 @@ pocx_plotter -i <address> -p /path/to/plots -w 2000 -g 0:0:0 -g 0:1:0
 
 ### High Compression Plotting
 
-Use compression level for increased Proof-of-Work:
+Use compression level to satisfy the Proof-of-Work storage requirement of the chain:
 
 ```bash
-pocx_plotter -i <address> -p /path/to/plots -w 500 -x 4
+pocx_plotter -i <address> -p /path/to/plots -w 500 -x 2
 ```
 
 **Compression levels**:
@@ -367,6 +367,10 @@ pocx_plotter -i <address> -p /path/to/plots -w 500 -x 4
 - `-x 4`: X4 = 2^4 = 16x scaling
 - `-x 5`: X5 = 2^5 = 32x scaling
 - `-x 6`: X6 = 2^6 = 64x scaling
+
+> **Important**: The supported compression level is **chain specific**. Consult the documentation of the chain you are plotting for to find the allowed levels — plotting at an unsupported level (e.g. `-x 4` on a chain that only supports up to `-x 2`) will not work for that chain.
+
+> **Note on capacity**: A higher compression level only satisfies the PoW storage requirement set by the chain — it does **not** give you any leverage on your capacity. 1 TiB is 1 TiB regardless of the compression level used when plotting.
 
 Higher compression requires exponentially more memory and computation time.
 
